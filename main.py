@@ -105,18 +105,17 @@ def join_keyboard():
     )
 
 
-def claim_keyboard(user_id: int | None = None):
-    rows = [
-        [InlineKeyboardButton("🔗 OTP PANEL 1", url="https://t.me/eraXotp_bot?start=ref_8429424734")],
-        [InlineKeyboardButton("🔗 OTP PANEL 2", url="https://t.me/PDOTPROBOT?start=ref_8429424734")],
-        [InlineKeyboardButton("🤖 Most wanted bot 🥶", url="https://t.me/HardXotp_Bot?start=ref_8429424734")],
-        [InlineKeyboardButton("🔗 OTP PANEL 4☠️", url="https://t.me/mahibhaiaurasmsbot?start=ref_8472943262")],
-        [InlineKeyboardButton("🔗 new otp panel☠️", url="https://t.me/PDOTPROBOT?start=ref_8429424734")],
-        [InlineKeyboardButton("💬 Contact Admin", callback_data="/contact")],
-    ]
-    if user_id is not None and user_id in ADMIN_IDS:
-        rows.append([InlineKeyboardButton("📣 Broadcast Message", callback_data="/broadcast")])
-    return InlineKeyboardMarkup(rows)
+def claim_keyboard():
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("🔗 OTP PANEL 1", url="https://t.me/eraXotp_bot?start=ref_8429424734")],
+            [InlineKeyboardButton("🔗 OTP PANEL 2", url="https://t.me/PDOTPROBOT?start=ref_8429424734")],
+            [InlineKeyboardButton("🤖 Most wanted bot 🥶", url="https://t.me/HardXotp_Bot?start=ref_8429424734")],
+            [InlineKeyboardButton("🔗 OTP PANEL 4☠️", url="https://t.me/mahibhaiaurasmsbot?start=ref_8472943262")],
+            [InlineKeyboardButton("🔗 new otp panel☠️", url="https://t.me/PDOTPROBOT?start=ref_8429424734")],
+            [InlineKeyboardButton("💬 Contact Admin", callback_data="/contact")],
+        ]
+    )
 
 
 def contact_keyboard():
@@ -190,7 +189,7 @@ async def show_main_menu(target_message, user_id: int):
         "👑 **WELCOME TO MOHIT FZX** 👑\n\n"
         "👇 Niche se OTP Panel ya option chunein:\n"
         "👤 Admin: @FZXMOHIT1 | Back/Cancel: `/cancel`",
-        reply_markup=claim_keyboard(user_id),
+        reply_markup=claim_keyboard(),
     )
     await target_message.reply_text(
         "⚡ Quick Menu (`/cancel` se pichhla step cancel & back):",
@@ -216,22 +215,6 @@ async def show_140_loot(target_message, user_id: int):
         f"140₹ free Bug loot here\n{FREE_140_CHANNEL_URL}\n\n"
         "↩️ Back aane ke liye `/cancel` bhejein.",
         reply_markup=free_140_keyboard(),
-    )
-
-
-async def start_broadcast_mode(target_message, uid: int):
-    if uid not in ADMIN_IDS:
-        await target_message.reply_text("⛔ Sirf Admin ke liye.")
-        return
-
-    awaiting_broadcast.add(uid)
-    total = len(get_all_user_ids())
-    await send_tracked(
-        target_message,
-        uid,
-        f"📣 **Broadcast Mode ON** (`{total}` users)\n"
-        "Text, Photo, Video ya Document bhejo.\n"
-        "Cancel & Back ke liye `/cancel` bhejo.",
     )
 
 
@@ -306,7 +289,20 @@ async def cancel_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def broadcast_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    await start_broadcast_mode(update.message, update.effective_user.id)
+    uid = update.effective_user.id
+    if uid not in ADMIN_IDS:
+        await update.message.reply_text("⛔ Sirf Admin ke liye.")
+        return
+
+    awaiting_broadcast.add(uid)
+    total = len(get_all_user_ids())
+    await send_tracked(
+        update.message,
+        uid,
+        f"📣 **Broadcast Mode ON** (`{total}` users)\n"
+        "Text, Photo, Video ya Document bhejo.\n"
+        "Cancel & Back ke liye `/cancel` bhejo.",
+    )
 
 
 async def maintenance_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -347,12 +343,6 @@ async def callback_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     elif query.data == "/contact":
         await query.answer()
         await show_help_menu(query.message, user.id)
-    elif query.data == "/broadcast":
-        if user.id not in ADMIN_IDS:
-            await query.answer("⛔ Sirf Admin ke liye!", show_alert=True)
-            return
-        await query.answer("📣 Broadcast Mode ON")
-        await start_broadcast_mode(query.message, user.id)
 
 
 async def message_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
