@@ -1,9 +1,11 @@
 import asyncio
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 import os
 import sqlite3
 import threading
+import time
+import urllib.request
+from flask import Flask
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -29,6 +31,7 @@ logger = logging.getLogger("MohitBot")
 
 # ================= CONFIG =================
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9108762644:AAHuef8uOZ0dBG0iU4cmDaU0BAlpO-gydDc").strip()
+APP_URL = os.environ.get("RENDER_EXTERNAL_URL", os.environ.get("APP_URL", "")).strip()
 
 FORCE_CHANNELS = [
     {"id": -1004383355739, "name": "📢 JOIN CHANNEL 1", "url": "https://t.me/+ILptMG11g3c0ZDg1"},
@@ -44,23 +47,32 @@ maintenance_mode = False
 last_bot_messages = {}  # user_id -> (chat_id, message_id)
 
 
-# ================= HEALTH SERVER (RENDER KEEP-ALIVE) =================
-class HealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(b"MOHIT FZX Bot is running!")
-
-    def log_message(self, format, *args):
-        return
+# ================= FLASK SERVER + SELF PING =================
+web_app = Flask(__name__)
 
 
-def start_health_server():
+@web_app.route("/")
+def home():
+    return "MOHIT FZX Main Bot is Alive!"
+
+
+def run_flask():
     port = int(os.environ.get("PORT", "10000"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
-    logger.info("Health server listening on port %s", port)
-    server.serve_forever()
+    web_app.run(host="0.0.0.0", port=port, use_reloader=False)
+
+
+def self_ping_loop():
+    if not APP_URL:
+        logger.info("APP_URL / RENDER_EXTERNAL_URL set nahi hai; external ping ya Render URL check karein.")
+        return
+    ping_url = APP_URL if APP_URL.startswith("http") else f"https://{APP_URL}"
+    while True:
+        time.sleep(240)  # har 4 minute mein ping
+        try:
+            with urllib.request.urlopen(ping_url, timeout=10) as resp:
+                logger.info("Ping success (%s): %s", ping_url, resp.status)
+        except Exception as e:
+            logger.warning("Ping failed (%s): %s", ping_url, e)
 
 
 # ================= DATABASE =================
@@ -179,7 +191,7 @@ async def check_force_join(bot, user_id: int) -> bool:
             if member.status not in allowed:
                 return False
         except TelegramError as e:
-            logger.warning("Force-join check failed for channel %s: %s", ch["id"], e)
+            logger.warning("Force-join check failed for %s: %s", ch["id"], e)
             return False
     return True
 
@@ -460,7 +472,8 @@ def main():
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN missing hai!")
     init_db()
-    threading.Thread(target=start_health_server, daemon=True).start()
+    threading.Thread(target=run_flask, daemon=True).start()
+    threading.Thread(target=self_ping_loop, daemon=True).start()
 
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start_cmd))
@@ -475,10 +488,10 @@ def main():
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, message_handler))
     app.add_error_handler(error_handler)
 
-    logger.info("Bot running...")
+    logger.info("Main Bot running...")
     app.run_polling(drop_pending_updates=True)
 
 
 if __name__ == "__main__":
     main()
-    
+            
