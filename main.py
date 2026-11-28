@@ -1,7 +1,9 @@
 import json
 import logging
 import os
+import threading
 import time
+from flask import Flask
 import telebot
 from telebot import types
 
@@ -13,19 +15,18 @@ logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "9108762644:AAFsDHPW9UhCgX15F7viXUpobC7jKYiMIcY")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
-# Force-Join Channels:
-# Format: {"username": "@YourChannelUsername", "url": "https://t.me/YourChannelUsername", "label": "Join Channel 1"}
-# Note: Bot ko har channel me Admin banana zaroori hai (invite/membership check ke liye)
+# Force-Join Channels (Numeric IDs + Invite Links)
+# Note: Bot ko dono channels me Admin banana zaroori hai
 FORCE_CHANNELS = [
     {
-        "username": "@THEAURA01",
-        "url": "https://t.me/THEAURA01",
-        "label": "Join FF LOOTERS💀",
+        "chat_id": -1004383355739,
+        "url": "https://t.me/+JDuCbUeyvR00ODll",
+        "label": "Join Main⚡",
     },
     {
-        "username": "@FZXMOHIT1",
-        "url": "https://t.me/FZXMOHIT1",
-        "label": "Join Main Updates",
+        "chat_id": -1004474453856,
+        "url": "https://t.me/+ILptMG11g3c0ZDg1",
+        "label": "Join Backup Channel",
     },
 ]
 
@@ -34,16 +35,30 @@ PANEL_LINKS = [
     {"text": "🔐 OTP Panel 1", "url": "https://t.me/YourOTPPPanelBot1"},
     {"text": "⚡ OTP Panel 2", "url": "https://t.me/YourOTPPPanelBot2"},
     {"text": "🤖 Main Hub Bot", "url": "https://t.me/All_in_one09_bot"},
-    {"text": "📢 Backup Channel", "url": "https://t.me/FZXMOHIT1"},
+    {"text": "📢 Backup Channel", "url": "https://t.me/+ILptMG11g3c0ZDg1"},
 ]
 
 USERS_FILE = "users.json"
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode="HTML")
 
-# Broadcast state track karne ke liye: {admin_id: True}
+# Broadcast state track karne ke liye: {admin_id}
 awaiting_broadcast = set()
 
+# --- Flask Keep-Alive Server ---
+web_app = Flask(__name__)
 
+
+@web_app.route("/")
+def home():
+    return "Bot is alive!"
+
+
+def run_web():
+    port = int(os.getenv("PORT", 10000))
+    web_app.run(host="0.0.0.0", port=port)
+
+
+# --- User Storage Helpers ---
 def load_users() -> set[int]:
     if not os.path.exists(USERS_FILE):
         return set()
@@ -71,10 +86,11 @@ def is_admin(user_id: int) -> bool:
     return ADMIN_ID != 0 and user_id == ADMIN_ID
 
 
+# --- Force-Join Helpers ---
 def get_missing_channels(user_id: int) -> list[dict]:
     missing = []
     for ch in FORCE_CHANNELS:
-        chat_ref = ch["username"]
+        chat_ref = ch["chat_id"]
         try:
             member = bot.get_chat_member(chat_ref, user_id)
             if member.status not in ("creator", "administrator", "member", "restricted"):
@@ -125,6 +141,7 @@ def send_unlocked_panel(chat_id: int, user_id: int, message_id: int | None = Non
     bot.send_message(chat_id, text, reply_markup=markup)
 
 
+# --- Bot Handlers ---
 @bot.message_handler(commands=["start"])
 def handle_start(message: types.Message) -> None:
     user_id = message.from_user.id
@@ -220,7 +237,6 @@ def handle_messages(message: types.Message) -> None:
     user_id = message.from_user.id
     register_user(user_id)
 
-    # Agar admin broadcast bhej raha hai
     if is_admin(user_id) and user_id in awaiting_broadcast:
         awaiting_broadcast.discard(user_id)
         users = load_users()
@@ -240,7 +256,7 @@ def handle_messages(message: types.Message) -> None:
                 else:
                     bot.send_message(uid, message.text)
                 sent += 1
-                time.sleep(0.05)  # Telegram rate limit se bachne ke liye
+                time.sleep(0.05)
             except Exception:
                 failed += 1
 
@@ -255,7 +271,6 @@ def handle_messages(message: types.Message) -> None:
         )
         return
 
-    # Normal users ke liye force-join check
     missing = get_missing_channels(user_id)
     if missing:
         bot.send_message(
@@ -270,5 +285,6 @@ def handle_messages(message: types.Message) -> None:
 
 if __name__ == "__main__":
     logging.info("Bot starting...")
+    threading.Thread(target=run_web, daemon=True).start()
     bot.infinity_polling(skip_pending=True)
     
