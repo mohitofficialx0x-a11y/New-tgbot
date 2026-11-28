@@ -1,7 +1,9 @@
 import asyncio
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 import os
 import sqlite3
+import threading
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -26,7 +28,7 @@ logging.basicConfig(
 logger = logging.getLogger("MohitBot")
 
 # ================= CONFIG =================
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "9108762644:AAHuef8uOZ0dBG0iU4cmDaU0BAlpO-gydDc")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9108762644:AAHuef8uOZ0dBG0iU4cmDaU0BAlpO-gydDc").strip()
 
 FORCE_CHANNELS = [
     {"id": -1004383355739, "name": "📢 JOIN CHANNEL 1", "url": "https://t.me/+ILptMG11g3c0ZDg1"},
@@ -40,6 +42,25 @@ DB_PATH = "bot_data.db"
 awaiting_broadcast = set()
 maintenance_mode = False
 last_bot_messages = {}  # user_id -> (chat_id, message_id)
+
+
+# ================= HEALTH SERVER (RENDER KEEP-ALIVE) =================
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"MOHIT FZX Bot is running!")
+
+    def log_message(self, format, *args):
+        return
+
+
+def start_health_server():
+    port = int(os.environ.get("PORT", "10000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    logger.info("Health server listening on port %s", port)
+    server.serve_forever()
 
 
 # ================= DATABASE =================
@@ -132,6 +153,8 @@ def free_140_keyboard():
 
 # ================= HELPERS =================
 async def send_tracked(target_message, user_id: int, text: str, **kwargs):
+    if not target_message:
+        return None
     sent = await target_message.reply_text(text, **kwargs)
     if sent:
         last_bot_messages[user_id] = (sent.chat_id, sent.message_id)
@@ -155,7 +178,8 @@ async def check_force_join(bot, user_id: int) -> bool:
             member = await bot.get_chat_member(chat_id=ch["id"], user_id=user_id)
             if member.status not in allowed:
                 return False
-        except TelegramError:
+        except TelegramError as e:
+            logger.warning("Force-join check failed for channel %s: %s", ch["id"], e)
             return False
     return True
 
@@ -191,10 +215,11 @@ async def show_main_menu(target_message, user_id: int):
         "👤 Admin: @FZXMOHIT1 | Back/Cancel: `/cancel`",
         reply_markup=claim_keyboard(),
     )
-    await target_message.reply_text(
-        "⚡ Quick Menu (`/cancel` se pichhla step cancel & back):",
-        reply_markup=main_reply_keyboard(),
-    )
+    if target_message:
+        await target_message.reply_text(
+            "⚡ Quick Menu (`/cancel` se pichhla step cancel & back):",
+            reply_markup=main_reply_keyboard(),
+        )
 
 
 async def show_help_menu(target_message, user_id: int):
@@ -223,6 +248,8 @@ async def start_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if await is_maintenance_blocked(update):
         return
     user = update.effective_user
+    if not user or not update.message:
+        return
     save_user(user)
 
     if await check_force_join(ctx.bot, user.id):
@@ -235,6 +262,8 @@ async def claim_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if await is_maintenance_blocked(update):
         return
     user = update.effective_user
+    if not user or not update.message:
+        return
     save_user(user)
 
     if not await check_force_join(ctx.bot, user.id):
@@ -252,6 +281,8 @@ async def contact_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if await is_maintenance_blocked(update):
         return
     user = update.effective_user
+    if not user or not update.message:
+        return
     save_user(user)
     await show_help_menu(update.message, user.id)
 
@@ -260,12 +291,16 @@ async def help_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if await is_maintenance_blocked(update):
         return
     user = update.effective_user
+    if not user or not update.message:
+        return
     save_user(user)
     await show_help_menu(update.message, user.id)
 
 
 async def cancel_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
+    if not user or not update.message:
+        return
     uid = user.id
     save_user(user)
 
@@ -289,6 +324,8 @@ async def cancel_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def broadcast_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or not update.message:
+        return
     uid = update.effective_user.id
     if uid not in ADMIN_IDS:
         await update.message.reply_text("⛔ Sirf Admin ke liye.")
@@ -307,6 +344,8 @@ async def broadcast_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 async def maintenance_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     global maintenance_mode
+    if not update.effective_user or not update.message:
+        return
     uid = update.effective_user.id
     if uid not in ADMIN_IDS:
         await update.message.reply_text("⛔ Sirf Admin ke liye.")
@@ -318,6 +357,8 @@ async def maintenance_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def stats_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not update.effective_user or not update.message:
+        return
     if update.effective_user.id not in ADMIN_IDS:
         return
     total = len(get_all_user_ids())
@@ -331,6 +372,8 @@ async def callback_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if await is_maintenance_blocked(update):
         return
     query = update.callback_query
+    if not query or not query.from_user:
+        return
     user = query.from_user
     save_user(user)
 
@@ -349,9 +392,9 @@ async def message_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if await is_maintenance_blocked(update):
         return
     msg = update.message
-    if not msg:
-        return
     user = update.effective_user
+    if not msg or not user:
+        return
     save_user(user)
 
     if user.id in ADMIN_IDS and user.id in awaiting_broadcast:
@@ -414,7 +457,11 @@ async def post_init(application: Application):
 
 # ================= MAIN =================
 def main():
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN missing hai!")
     init_db()
+    threading.Thread(target=start_health_server, daemon=True).start()
+
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start_cmd))
     app.add_handler(CommandHandler("claim", claim_cmd))
